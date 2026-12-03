@@ -1,0 +1,41 @@
+{
+  "name": "secure-university-estore",
+  "version": "1.0.0",
+  "description": "- **Course:** Secure Electronic Commerce (SEC 906425)\r - **University:** Al al-Bayt University\r - **Semester:** First Semester 2026/2027\r - **Group Number:** 1\r - **Project Status:** Milestone 1 – Requirements and Design",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cystudent27-lgtm/Secure-University-eStore.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/cystudent27-lgtm/Secure-University-eStore/issues"
+  },
+  "homepage": "https://github.com/cystudent27-lgtm/Secure-University-eStore#readme",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-mysql-session": "^3.0.3",
+    "express-rate-limit": "^8.7.5",
+    "express-session": "^1.19.0",
+    "helmet": "^8.3.0",
+    "mysql2": "^3.26.0"
+  },
+  "overrides": {
+    "express-mysql-session": {
+      "mysql2": "3.26.0"
+    }
+  }
+}
