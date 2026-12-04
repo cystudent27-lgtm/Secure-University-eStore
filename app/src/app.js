@@ -3,8 +3,11 @@ const express = require("express");
 const helmet = require("helmet");
 
 const pool = require("./config/database");
-const authRoutes = require("./routes/auth.routes");
 const sessionMiddleware = require("./config/session");
+
+const authRoutes = require("./routes/auth.routes");
+const vendorRoutes = require("./routes/vendor.routes");
+const adminRoutes = require("./routes/admin.routes");
 
 const {
     requireAuth,
@@ -27,11 +30,9 @@ app.use(express.json({ limit: "1mb" }));
 app.use(sessionMiddleware);
 
 // CSRF token endpoint
-// Users obtain a token before registration or login.
 app.get("/api/v1/csrf-token", issueCsrfToken);
 
 // Global CSRF protection
-// Only safe HTTP methods bypass CSRF validation.
 app.use((req, res, next) => {
     const safeMethods = ["GET", "HEAD", "OPTIONS"];
 
@@ -44,6 +45,12 @@ app.use((req, res, next) => {
 
 // Authentication routes
 app.use("/api/v1/auth", authRoutes);
+
+// Vendor application routes
+app.use("/api/v1/vendors", vendorRoutes);
+
+// Store administrator routes
+app.use("/api/v1/admin", adminRoutes);
 
 // Application health check
 app.get("/api/v1/health", (req, res) => {
