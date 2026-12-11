@@ -181,5 +181,143 @@ router.patch(
         }
     }
 );
+// List products waiting for admin review
+router.get(
+    "/products/pending",
+    requireAuth,
+    requireRole("STORE_ADMIN"),
+    async (req, res) => {
+        try {
+            const [products] = await pool.execute(
+                `SELECT
+                    p.product_id,
+                    p.product_name,
+                    p.description,
+                    p.price,
+                    p.stock_quantity,
+                    p.image_url,
+                    p.created_at,
+                    v.vendor_id,
+                    v.store_name,
+                    c.category_name
+                 FROM PRODUCTS p
+                 INNER JOIN VENDORS v
+                    ON p.vendor_id = v.vendor_id
+                 INNER JOIN CATEGORIES c
+                    ON p.category_id = c.category_id
+                 WHERE p.product_status = 'DRAFT'
+                 ORDER BY p.created_at ASC`
+            );
+
+            return res.status(200).json({
+                success: true,
+                count: products.length,
+                products
+            });
+        } catch (error) {
+            console.error("Pending products error:", error.code || "UNKNOWN_ERROR");
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to retrieve pending products"
+            });
+        }
+    }
+);
+
+// Publish, unpublish, or suspend a product
+router.patch(
+    "/products/:productId/status",
+    requireAuth,
+    requireRole("STORE_ADMIN"),
+    async (req, res) => {
+        const productId = Number(req.params.productId);
+
+        const productStatus =
+            typeof req.body.product_status === "string"
+                ? req.body.product_status.trim().toUpperCase()
+                : "";
+
+        if (!Number.isSafeInteger(productId) || productId <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid product ID"
+            });
+        }
+
+        if (!["PUBLISHED", "UNPUBLISHED", "SUSPENDED"].includes(productStatus)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid product status"
+            });
+        }
+
+        try {
+            const [products] = await pool.execute(
+                `SELECT
+                    p.product_id,
+                    p.product_status,
+                    c.is_active,
+                    v.approval_status,
+                    u.is_active AS vendor_active
+                 FROM PRODUCTS p
+                 INNER JOIN CATEGORIES c
+                    ON p.category_id = c.category_id
+                 INNER JOIN VENDORS v
+                    ON p.vendor_id = v.vendor_id
+                 INNER JOIN USERS u
+                    ON v.user_id = u.user_id
+                 WHERE p.product_id = ?
+                 LIMIT 1`,
+                [productId]
+            );
+
+            if (products.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Product not found"
+                });
+            }
+
+            const product = products[0];
+
+            if (productStatus === "PUBLISHED") {
+                if (
+                    product.is_active !== 1 ||
+                    product.approval_status !== "APPROVED" ||
+                    product.vendor_active !== 1
+                ) {
+                    return res.status(409).json({
+                        success: false,
+                        message: "Product category or vendor is not eligible for publication"
+                    });
+                }
+            }
+
+            await pool.execute(
+                `UPDATE PRODUCTS
+                 SET product_status = ?
+                 WHERE product_id = ?`,
+                [productStatus, productId]
+            );
+
+            return res.status(200).json({
+                success: true,
+                message: `Product status changed to ${productStatus}`,
+                product: {
+                    product_id: productId,
+                    product_status: productStatus
+                }
+            });
+        } catch (error) {
+            console.error("Product status update error:", error.code || "UNKNOWN_ERROR");
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to update product status"
+            });
+        }
+    }
+);
 
 module.exports = router;

@@ -1,5 +1,6 @@
 ﻿
 const express = require("express");
+const path = require("path");
 const helmet = require("helmet");
 
 const pool = require("./config/database");
@@ -8,6 +9,13 @@ const sessionMiddleware = require("./config/session");
 const authRoutes = require("./routes/auth.routes");
 const vendorRoutes = require("./routes/vendor.routes");
 const adminRoutes = require("./routes/admin.routes");
+const categoryRoutes = require("./routes/category.routes");
+const productRoutes = require("./routes/product.routes");
+const cartRoutes = require("./routes/cart.routes");
+const orderRoutes = require("./routes/orders.routes");
+const paymentsRoutes = require("./routes/payments.routes");
+const paylabRoutes = require("./routes/paylab.routes");
+const internalPaymentsRoutes = require("./routes/internal-payments.routes");
 
 const {
     requireAuth,
@@ -24,8 +32,15 @@ const app = express();
 app.disable("x-powered-by");
 
 app.use(helmet());
-app.use(express.json({ limit: "1mb" }));
-
+app.use("/uploads", express.static(path.join(__dirname, "../uploads"), { dotfiles: "deny", index: false }));
+app.use(express.json({
+    limit: "1mb",
+    verify: (req, res, buf) => {
+        if (req.originalUrl === "/api/v1/payments/webhook") {
+            req.rawBody = Buffer.from(buf);
+        }
+    }
+}));
 // Session management
 app.use(sessionMiddleware);
 
@@ -40,6 +55,13 @@ app.use((req, res, next) => {
         return next();
     }
 
+    if (
+        req.method === "POST" &&
+        req.path === "/api/v1/payments/webhook"
+    ) {
+        return next();
+    }
+
     return requireCsrfToken(req, res, next);
 });
 
@@ -51,6 +73,13 @@ app.use("/api/v1/vendors", vendorRoutes);
 
 // Store administrator routes
 app.use("/api/v1/admin", adminRoutes);
+app.use("/api/v1/categories", categoryRoutes);
+app.use("/api/v1/products", productRoutes);
+app.use("/api/v1/cart", cartRoutes);
+app.use("/api/v1/orders", orderRoutes);
+app.use("/api/v1/payments", paymentsRoutes);
+app.use("/paylab", paylabRoutes);
+app.use("/internal", internalPaymentsRoutes);
 
 // Application health check
 app.get("/api/v1/health", (req, res) => {
@@ -97,3 +126,4 @@ app.get("/api/v1/admin/test", requireRole("STORE_ADMIN"), (req, res) => {
 });
 
 module.exports = app;
+
