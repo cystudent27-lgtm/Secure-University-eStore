@@ -757,7 +757,7 @@ button {
   position: relative;
   z-index: 1;
   font-size: 82px;
-  filter: drop-shadow(0 12px 9px #63374c22);
+  filter: grayscale(1) sepia(0.45) saturate(1.4) hue-rotate(285deg) drop-shadow(0 12px 9px #63374c22);
   transition: transform 0.3s;
 }
 

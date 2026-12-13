@@ -36,3 +36,16 @@ Desktop.ini
 
 # Local backup files
 *.backup.json
+
+# Local uploads and temporary frontend backups
+app/uploads/
+frontend/src/App-HEAD-reference.jsx
+frontend/src/App-backup.jsx
+frontend/src/App-before-symbol-repair.jsx
+frontend/src/App.jsx.before-arabic-fix.bak
+frontend/src/App.jsx.before-orders
+# Local database backup
+evidence/estore_db_backup.sql
+
+# Local backup files
+*.bak

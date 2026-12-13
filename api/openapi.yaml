@@ -12,7 +12,6 @@ info:
     Security requirements:
     - Authenticated endpoints use secure session cookies.
     - State-changing authenticated requests require CSRF protection.
-    - Vendor and administrator accounts require TOTP MFA.
     - Authorization and resource ownership are checked on every request.
     - Payment confirmation relies only on verified PayLab notifications.
     - External product images are validated and fetched through a restricted
@@ -69,13 +68,6 @@ paths:
       description: |
         Authenticates the user's credentials.
 
-        Vendor and administrator accounts must complete TOTP MFA
-        before a fully authenticated session is established.
-
-        When MFA is required, the response contains a short-lived
-        MFA challenge token. No authenticated session is issued
-        until MFA verification succeeds.
-
         Login attempts must be rate-limited and account lockout
         protections must be applied where appropriate.
       security: []
@@ -88,7 +80,7 @@ paths:
       responses:
         '200':
           description: |
-            Credentials accepted. MFA may still be required.
+            Credentials accepted and authenticated session established.
             A session cookie is issued only when all required
             authentication steps have been completed.
           headers:
@@ -109,38 +101,6 @@ paths:
           description: Account temporarily locked or access denied
         '429':
           description: Too many login attempts
-
-  /auth/mfa/verify:
-    post:
-      tags: [Authentication]
-      summary: Verify TOTP multi-factor authentication
-      description: |
-        Verifies the TOTP code using a short-lived MFA challenge token.
-        A fully authenticated session is established only after successful
-        MFA verification.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MfaVerifyRequest'
-      responses:
-        '200':
-          description: MFA verification successful and session established
-          headers:
-            Set-Cookie:
-              description: |
-                Secure authenticated session cookie using HttpOnly,
-                Secure, and an appropriate SameSite attribute.
-              schema:
-                type: string
-        '400':
-          description: Missing or malformed MFA challenge
-        '401':
-          description: Invalid or expired MFA code or challenge
-        '429':
-          description: Too many MFA verification attempts
 
   /auth/logout:
     post:
@@ -839,7 +799,7 @@ paths:
       summary: List system users
       description: |
         Only authorized Store Administrators may view user accounts.
-        Password hashes and MFA secrets must never be returned.
+        Password hashes and other authentication secrets must never be returned.
       parameters:
         - name: page
           in: query
@@ -1324,29 +1284,13 @@ components:
 
     LoginResponse:
       type: object
-      required: [message, requires_mfa]
+      required: [success, message, user]
       properties:
         message:
           type: string
-        requires_mfa:
-          type: boolean
-        mfa_challenge_token:
-          type: string
-          description: Short-lived token used only to complete MFA.
+
         user:
           $ref: '#/components/schemas/User'
-
-    MfaVerifyRequest:
-      type: object
-      required: [mfa_challenge_token, code]
-      properties:
-        mfa_challenge_token:
-          type: string
-        code:
-          type: string
-          minLength: 6
-          maxLength: 6
-          pattern: '^[0-9]{6}$'
 
     User:
       type: object
@@ -1373,7 +1317,7 @@ components:
 
     AdminUser:
       type: object
-      description: Administrative user view; excludes password hashes and MFA secrets.
+      description: Administrative user view; excludes password hashes and authentication secrets.
       properties:
         user_id:
           type: integer
@@ -1388,8 +1332,6 @@ components:
           type: string
           enum: [CUSTOMER, VENDOR, STORE_ADMIN, SECURITY_AUDITOR]
         is_active:
-          type: boolean
-        mfa_enabled:
           type: boolean
         created_at:
           type: string

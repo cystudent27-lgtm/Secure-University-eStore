@@ -5,8 +5,9 @@
 - **Course:** Secure Electronic Commerce (SEC 906425)
 - **University:** Al al-Bayt University
 - **Semester:** First Semester 2026/2027
-- **Group Number:** 1
-- **Project Status:** Milestone 1 – Requirements and Design
+- **Group:** 1
+- **Milestone:** M2 – Implementation and Functional Testing
+- **Project Type:** Secure University E-Commerce Platform
 
 ## Team Members
 
@@ -15,65 +16,195 @@
 
 ## Project Overview
 
-The Secure University e-Store is a university e-commerce platform that supports both Business-to-Consumer (B2C) shopping and a Consumer-to-Consumer (C2C) marketplace.
+The Secure University e-Store is a university e-commerce platform supporting customer shopping and vendor product management.
 
-The platform is designed to allow customers to browse products, manage shopping carts, place orders, make simulated payments, track orders, and review purchased products.
+Customers can browse products, manage shopping carts, place orders, complete simulated payments, and submit product reviews. Vendors can manage their products and inventory. Store administrators manage platform operations and product approvals. Security auditors have read-only access to audit records and security-related information.
 
-Vendors can manage their products and inventory, while store administrators manage users, vendors, categories, and coupons. Security auditors have read-only access to security events and audit records.
+The application was implemented with security controls integrated into its authentication, session management, API, payment, and administrative workflows.
 
-## Main Security Objectives
+## Technology Stack
 
-The project focuses on identifying, demonstrating, and mitigating common web application security vulnerabilities, including:
+- **Backend:** Node.js 22, Express
+- **Frontend:** React and Vite
+- **Database:** MySQL 8.4
+- **API Documentation:** OpenAPI 3.0.3
+- **Deployment:** Docker Compose
+- **Reverse Proxy:** Nginx
+- **Payment Simulation:** PayLab
+- **Email Testing:** Mailpit
+- **Internal Service:** Internal service for controlled backend communication
 
-- Cross-Site Scripting (XSS)
-- Cross-Site Request Forgery (CSRF)
-- XML External Entity (XXE)
-- Server-Side Request Forgery (SSRF)
-- API security vulnerabilities
-- Clickjacking
-- Price tampering
-- Payment callback forgery
-- Account takeover
+## Main Features
 
-A separate intentionally vulnerable LAB environment will be developed for authorized security testing and comparison with the secured application.
+### Customer
+- Account registration and login.
+- Product browsing and catalogue access.
+- Shopping cart management.
+- Order placement and order status tracking.
+- Simulated payment checkout.
+- Product reviews.
+- Password reset workflow.
 
-## Project Scope
+### Vendor
+- Vendor account functionality.
+- Product management and inventory operations.
+- Product submission for administrative approval.
 
-The project will include:
+### Store Administrator
+- Administrative product review and approval.
+- Product publishing and status management.
+- Vendor administration.
 
-- E-commerce application and relational database.
-- REST API documented using OpenAPI 3.
-- Simulated payment service (PayLab).
-- Reverse proxy and HTTPS configuration.
-- Internal services and email testing environment.
-- Separate vulnerable LAB environment.
-- Security testing, documentation, and evidence.
+### Security Auditor
+- Read-only access to audit records.
+- Restricted access to administrative operations.
+- Access to security-related audit information.
+
+## Security Controls
+
+The implementation includes security measures such as:
+
+- Session-based authentication.
+- Role-based authorization.
+- HTTP-only session cookies.
+- CSRF protection for applicable state-changing requests.
+- Password hashing.
+- Secure handling and verification of payment webhook signatures using HMAC.
+- Timing-safe signature comparison.
+- Audit logging for administrative actions.
+- Controlled internal service communication.
+- Database connection configuration with optional SSL support.
+- Reverse proxy routing through Nginx.
+
+No payment card number or CVV is stored by the application. Payments are simulated through PayLab.
+
+## Database and Seed Data
+
+The development database is populated with sample data for functional testing.
+
+The verified seed data includes:
+
+- 100 customers.
+- 10 vendors.
+- 1 security auditor.
+- 200 products.
+- 301 orders.
+- 404 order items.
+- 400 reviews.
+- 10 coupons.
+
+Product names and descriptions currently include generated demonstration data for M2 functional testing. They are not intended to represent a final commercial product catalogue.
 
 ## Repository Structure
 
-The repository will organize application code, API documentation, database scripts, payment services, security testing, and milestone documentation.
+```text
+Secure-University-eStore/
+├── api/
+│   └── openapi.yaml
+├── app/
+│   ├── src/
+│   │   ├── config/
+│   │   └── routes/
+│   ├── package.json
+│   └── package-lock.json
+├── db/
+│   ├── 01_schema.sql
+│   ├── 02_seed.js
+│   └── ...
+├── frontend/
+│   ├── src/
+│   ├── Dockerfile
+│   └── nginx.conf
+├── proxy/
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+└── README.md
+```
 
-## Development Approach
+## Setup and Execution
 
-All project components will be developed from scratch according to the approved project specification.
-The M1 planning baseline and selected technology stack are documented in
-`docs/M1/source/M1_Technology_Stack.md`. Implementation is scheduled for later milestones;
-this repository currently contains the M1 analysis and design deliverables, not a running store.
+### Prerequisites
 
-## Current Progress — M1
+- Docker Desktop.
+- Docker Compose.
+- Git.
 
-- [x] Development environment prepared.
-- [x] Project directory and documentation structure created.
-- [x] Requirements analysis (FR01–FR12, security requirements, business rules, use cases, and order state machine).
-- [x] Database ERD and data classification.
-- [x] System architecture and purchase/payment DFD with trust boundaries.
-- [x] STRIDE threat analysis.
-- [x] OpenAPI 3 draft, including catalogue import, product image handling, and WebSocket interface documentation.
-- [x] Technology stack declared.
-- [x] Team work plan and M1 PDF deliverables prepared.
+### Configuration
 
-**Milestone status:** M1 planning and design package prepared. Application implementation and runtime testing belong to subsequent milestones.
+1. Clone the repository.
+2. Create a local `.env` file based on `.env.example`.
+3. Configure the required database, session, internal-service, and PayLab secrets.
+4. Do not commit the local `.env` file or expose production secrets.
+
+### Start the Application
+
+Run the following command from the project root:
+
+```powershell
+docker compose up -d --build
+```
+
+Check service status:
+
+```powershell
+docker compose ps
+```
+
+### Local Services
+
+| Component | Local Address |
+|---|---|
+| Application | http://localhost:8080 |
+| API Health | http://localhost:8080/api/v1/health |
+| Database Health | http://localhost:8080/api/v1/health/database |
+| Mailpit | http://localhost:8025 |
+
+The application is accessed through the Nginx reverse proxy.
+
+## Functional Testing
+
+M2 functional verification was performed in the local Docker environment.
+
+The verified scenarios include:
+
+- Application and database health checks.
+- Product catalogue retrieval.
+- Customer authentication and session handling.
+- CSRF-protected requests.
+- Role-based access restrictions.
+- Customer cart and order workflow.
+- Simulated PayLab checkout and payment webhook verification.
+- Vendor product submission and administrative approval.
+- Security auditor access restrictions and audit log retrieval.
+- Password reset email delivery through Mailpit.
+- Frontend production build.
+
+Testing evidence and the detailed manual test results are maintained as milestone documentation.
+
+## Security Testing Scope
+
+The project addresses common web application security risks, including:
+
+- Cross-Site Scripting (XSS).
+- Cross-Site Request Forgery (CSRF).
+- Server-Side Request Forgery (SSRF).
+- Broken access control.
+- API security weaknesses.
+- Payment callback forgery.
+- Session management weaknesses.
+- Price tampering.
+
+All security experiments are restricted to the group's authorized local environment.
+
+## Project Status
+
+**M2 – Implementation and Functional Testing**
+
+The application services, database, frontend, payment simulation, reverse proxy, and supporting development services have been implemented and functionally verified in the local environment.
+
+Final milestone documentation, evidence organization, and repository preparation are part of the M2 delivery process.
 
 ## Safety Notice
 
-All security experiments and vulnerability testing will be conducted only within the group's own local project environment.
+This project is intended for educational use. Security testing must only be conducted against systems owned by the group or for which explicit authorization has been granted.

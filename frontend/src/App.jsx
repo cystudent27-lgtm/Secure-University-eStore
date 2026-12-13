@@ -1,5 +1,6 @@
 
 import { useEffect, useMemo, useState } from "react";
+import { AdminDashboard, AuditorDashboard } from "./RoleDashboards.jsx";
 import "./App.css";
 
 function App() {
@@ -18,6 +19,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [csrfToken, setCsrfToken] = useState("");
   const [showLogin, setShowLogin] = useState(false);
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [showVendorForm, setShowVendorForm] = useState(false);
   const [authMessage, setAuthMessage] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
@@ -430,6 +432,25 @@ function App() {
     }
   }
 
+  async function handleForgotPassword(event) {
+    event.preventDefault();
+    setAuthLoading(true);
+    setAuthMessage("");
+    try {
+      const form = new FormData(event.currentTarget);
+      const token = csrfToken || await refreshCsrfToken();
+      const response = await fetch("/api/v1/auth/forgot-password", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+        body: JSON.stringify({ email: form.get("email") }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Unable to send reset email.");
+      setAuthMessage(data.message || "If an active account exists, password reset instructions have been sent.");
+      setShowForgotPassword(false);
+    } catch (err) { setAuthMessage(err.message); }
+    finally { setAuthLoading(false); }
+  }
   async function handleLogout() {
     setAuthLoading(true);
     setAuthMessage("");
@@ -677,7 +698,7 @@ function App() {
 
       {(showLogin || showVendorForm || authMessage) && (
         <section className="account-panel">
-          {showLogin && !user && (
+          {showLogin && !user && !showForgotPassword && (
             <form className="account-form" onSubmit={handleLogin}>
               <div className="panel-heading">
                 <span className="section-kicker">WELCOME BACK</span>
@@ -797,7 +818,7 @@ function App() {
 
             {cartItems.length === 0 ? (
               <div className="empty-state cart-empty">
-                <span>♡</span>
+                <span>â™،</span>
                 <h3>Your bag is waiting.</h3>
                 <p>Add something lovely from the campus edit.</p>
               </div>
@@ -833,7 +854,7 @@ function App() {
                           Number(item.quantity) - 1
                         )}
                       >
-                        −
+                        âˆ’
                       </button>
 
                       <strong>{item.quantity}</strong>
@@ -1103,7 +1124,7 @@ function App() {
               </div>
 
               <label>
-                Product image (JPEG, PNG, or WEBP — max 5 MB)
+                Product image (JPEG, PNG, or WEBP â€” max 5 MB)
                 <input
                   name="image"
                   type="file"
@@ -1157,10 +1178,14 @@ function App() {
         </section>
       )}
 
+      {user?.role === "STORE_ADMIN" && <AdminDashboard />}
+      {user?.role === "SECURITY_AUDITOR" && <AuditorDashboard />}
+
+{!["STORE_ADMIN", "SECURITY_AUDITOR"].includes(user?.role) && (
       <main>
         <section className="hero" id="home">
           <div className="hero-side-note">
-            CURATED FOR CAMPUS LIFE · EST. 2026
+            CURATED FOR CAMPUS LIFE آ· EST. 2026
           </div>
 
           <div className="hero-content">
@@ -1191,7 +1216,7 @@ function App() {
             </div>
 
             <div className="hero-index">
-              <span>01 — 06</span>
+              <span>01 â€” 06</span>
               <span className="index-line"></span>
               <span>THE STUDENT COLLECTION</span>
             </div>
@@ -1209,10 +1234,10 @@ function App() {
 
             <div className="art-main-card">
               <span className="art-card-top">
-                THE CAMPUS EDIT · NO. 001
+                THE CAMPUS EDIT آ· NO. 001
               </span>
 
-              <div className="art-product">🛍️</div>
+              <div className="art-product">&#x2726;</div>
 
               <div className="art-card-bottom">
                 <span>GOOD FINDS.</span>
@@ -1231,13 +1256,13 @@ function App() {
             </div>
 
             <span className="art-vertical">
-              DISCOVER · EXPLORE · ENJOY
+              DISCOVER آ· EXPLORE آ· ENJOY
             </span>
           </div>
 
           <div className="hero-bottom-note">
             <span>01 / A NEW CAMPUS SHOPPING EXPERIENCE</span>
-            <span>SCROLL TO DISCOVER ↓</span>
+            <span>SCROLL TO DISCOVER â†“</span>
           </div>
         </section>
 
@@ -1387,10 +1412,10 @@ function App() {
                           loading="lazy"
                         />
                       ) : (
-                        <span className="product-emoji">♡</span>
+                        <span className="product-emoji">&#x1F6CD;&#xFE0F;</span>
                       )}
 
-                      <span className="product-image-mark">s.</span>
+                      <span className="product-image-mark">&#x2665;</span>
                     </div>
 
                     <div className="product-info">
@@ -1447,7 +1472,7 @@ function App() {
         </section>
 
         <section className="closing-note">
-          <span className="closing-star">✳</span>
+          <span className="closing-star">&#x2726;</span>
 
           <p>
             A little more lovely.<br />
@@ -1455,10 +1480,11 @@ function App() {
           </p>
 
           <span className="closing-caption">
-            SECURESTORE · YOUR CAMPUS MARKETPLACE
+            SECURESTORE آ· YOUR CAMPUS MARKETPLACE
           </span>
         </section>
       </main>
+      )}
 
       <footer className="footer">
         <a className="brand footer-brand" href="#home">
@@ -1470,9 +1496,9 @@ function App() {
           </span>
         </a>
 
-        <p>© 2026 Secure University e-Store. Made for campus life.</p>
+        <p>ط¢آ© 2026 Secure University e-Store. Made for campus life.</p>
 
-        <a href="#home" className="back-top">BACK TO TOP ↑</a>
+        <a href="#home" className="back-top">BACK TO TOP â†‘</a>
       </footer>
     </div>
   );

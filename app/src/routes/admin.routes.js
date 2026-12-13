@@ -22,10 +22,10 @@ router.get(
                     v.created_at,
                     u.full_name,
                     u.email
-                 FROM VENDORS v
-                 INNER JOIN USERS u ON u.user_id = v.user_id
-                 WHERE v.approval_status = 'PENDING'
-                 ORDER BY v.created_at ASC`
+                FROM VENDORS v
+                INNER JOIN USERS u ON u.user_id = v.user_id
+                WHERE v.approval_status = 'PENDING'
+                ORDER BY v.created_at ASC`
             );
 
             return res.status(200).json({
@@ -51,6 +51,7 @@ router.patch(
     requireRole("STORE_ADMIN"),
     async (req, res) => {
         const vendorId = Number(req.params.vendorId);
+
         const decision =
             typeof req.body.decision === "string"
                 ? req.body.decision.trim().toUpperCase()
@@ -71,24 +72,27 @@ router.patch(
         }
 
         let connection;
+        let transactionStarted = false;
 
         try {
             connection = await pool.getConnection();
             await connection.beginTransaction();
+            transactionStarted = true;
 
             const [applications] = await connection.execute(
                 `SELECT
                     vendor_id,
                     user_id,
                     approval_status
-                 FROM VENDORS
-                 WHERE vendor_id = ?
-                 FOR UPDATE`,
+                FROM VENDORS
+                WHERE vendor_id = ?
+                FOR UPDATE`,
                 [vendorId]
             );
 
             if (applications.length === 0) {
                 await connection.rollback();
+                transactionStarted = false;
 
                 return res.status(404).json({
                     success: false,
@@ -100,6 +104,7 @@ router.patch(
 
             if (application.approval_status !== "PENDING") {
                 await connection.rollback();
+                transactionStarted = false;
 
                 return res.status(409).json({
                     success: false,
@@ -110,9 +115,9 @@ router.patch(
 
             const [users] = await connection.execute(
                 `SELECT user_id, role, is_active
-                 FROM USERS
-                 WHERE user_id = ?
-                 FOR UPDATE`,
+                FROM USERS
+                WHERE user_id = ?
+                FOR UPDATE`,
                 [application.user_id]
             );
 
@@ -122,6 +127,7 @@ router.patch(
                 users[0].role !== "CUSTOMER"
             ) {
                 await connection.rollback();
+                transactionStarted = false;
 
                 return res.status(409).json({
                     success: false,
@@ -131,10 +137,10 @@ router.patch(
 
             await connection.execute(
                 `UPDATE VENDORS
-                 SET approval_status = ?,
-                     approved_by = ?,
-                     approved_at = CURRENT_TIMESTAMP
-                 WHERE vendor_id = ?`,
+                SET approval_status = ?,
+                    approved_by = ?,
+                    approved_at = CURRENT_TIMESTAMP
+                WHERE vendor_id = ?`,
                 [
                     decision,
                     req.session.user.user_id,
@@ -145,13 +151,29 @@ router.patch(
             if (decision === "APPROVED") {
                 await connection.execute(
                     `UPDATE USERS
-                     SET role = 'VENDOR'
-                     WHERE user_id = ?`,
+                    SET role = 'VENDOR'
+                    WHERE user_id = ?`,
                     [application.user_id]
                 );
             }
 
+            // Record the admin action in the same transaction.
+            await connection.execute(
+                `INSERT INTO AUDIT_LOG
+                    (admin_id, action, entity_type, entity_id, reason, ip_address)
+                VALUES (?, ?, ?, ?, ?, ?)`,
+                [
+                    req.session.user.user_id,
+                    `VENDOR_APPLICATION_${decision}`,
+                    "VENDOR",
+                    vendorId,
+                    `Vendor application status changed from PENDING to ${decision}`,
+                    req.ip || null
+                ]
+            );
+
             await connection.commit();
+            transactionStarted = false;
 
             return res.status(200).json({
                 success: true,
@@ -164,8 +186,9 @@ router.patch(
                 }
             });
         } catch (error) {
-            if (connection) {
+            if (connection && transactionStarted) {
                 await connection.rollback();
+                transactionStarted = false;
             }
 
             console.error("Vendor approval error:", error.code || "UNKNOWN_ERROR");
@@ -181,6 +204,7 @@ router.patch(
         }
     }
 );
+
 // List products waiting for admin review
 router.get(
     "/products/pending",
@@ -200,13 +224,13 @@ router.get(
                     v.vendor_id,
                     v.store_name,
                     c.category_name
-                 FROM PRODUCTS p
-                 INNER JOIN VENDORS v
+                FROM PRODUCTS p
+                INNER JOIN VENDORS v
                     ON p.vendor_id = v.vendor_id
-                 INNER JOIN CATEGORIES c
+                INNER JOIN CATEGORIES c
                     ON p.category_id = c.category_id
-                 WHERE p.product_status = 'DRAFT'
-                 ORDER BY p.created_at ASC`
+                WHERE p.product_status = 'DRAFT'
+                ORDER BY p.created_at ASC`
             );
 
             return res.status(200).json({
@@ -252,27 +276,38 @@ router.patch(
             });
         }
 
+        let connection;
+        let transactionStarted = false;
+
         try {
-            const [products] = await pool.execute(
+            connection = await pool.getConnection();
+            await connection.beginTransaction();
+            transactionStarted = true;
+
+            const [products] = await connection.execute(
                 `SELECT
                     p.product_id,
                     p.product_status,
                     c.is_active,
                     v.approval_status,
                     u.is_active AS vendor_active
-                 FROM PRODUCTS p
-                 INNER JOIN CATEGORIES c
+                FROM PRODUCTS p
+                INNER JOIN CATEGORIES c
                     ON p.category_id = c.category_id
-                 INNER JOIN VENDORS v
+                INNER JOIN VENDORS v
                     ON p.vendor_id = v.vendor_id
-                 INNER JOIN USERS u
+                INNER JOIN USERS u
                     ON v.user_id = u.user_id
-                 WHERE p.product_id = ?
-                 LIMIT 1`,
+                WHERE p.product_id = ?
+                LIMIT 1
+                FOR UPDATE`,
                 [productId]
             );
 
             if (products.length === 0) {
+                await connection.rollback();
+                transactionStarted = false;
+
                 return res.status(404).json({
                     success: false,
                     message: "Product not found"
@@ -287,6 +322,9 @@ router.patch(
                     product.approval_status !== "APPROVED" ||
                     product.vendor_active !== 1
                 ) {
+                    await connection.rollback();
+                    transactionStarted = false;
+
                     return res.status(409).json({
                         success: false,
                         message: "Product category or vendor is not eligible for publication"
@@ -294,12 +332,30 @@ router.patch(
                 }
             }
 
-            await pool.execute(
+            await connection.execute(
                 `UPDATE PRODUCTS
-                 SET product_status = ?
-                 WHERE product_id = ?`,
+                SET product_status = ?
+                WHERE product_id = ?`,
                 [productStatus, productId]
             );
+
+            // Record the admin action in the same transaction.
+            await connection.execute(
+                `INSERT INTO AUDIT_LOG
+                    (admin_id, action, entity_type, entity_id, reason, ip_address)
+                VALUES (?, ?, ?, ?, ?, ?)`,
+                [
+                    req.session.user.user_id,
+                    `PRODUCT_STATUS_${productStatus}`,
+                    "PRODUCT",
+                    productId,
+                    `Product status changed from ${product.product_status} to ${productStatus}`,
+                    req.ip || null
+                ]
+            );
+
+            await connection.commit();
+            transactionStarted = false;
 
             return res.status(200).json({
                 success: true,
@@ -310,12 +366,21 @@ router.patch(
                 }
             });
         } catch (error) {
+            if (connection && transactionStarted) {
+                await connection.rollback();
+                transactionStarted = false;
+            }
+
             console.error("Product status update error:", error.code || "UNKNOWN_ERROR");
 
             return res.status(500).json({
                 success: false,
                 message: "Unable to update product status"
             });
+        } finally {
+            if (connection) {
+                connection.release();
+            }
         }
     }
 );

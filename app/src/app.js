@@ -1,4 +1,4 @@
-﻿
+
 const express = require("express");
 const path = require("path");
 const helmet = require("helmet");
@@ -7,8 +7,10 @@ const pool = require("./config/database");
 const sessionMiddleware = require("./config/session");
 
 const authRoutes = require("./routes/auth.routes");
+const passwordResetRoutes = require("./routes/password-reset.routes");
 const vendorRoutes = require("./routes/vendor.routes");
 const adminRoutes = require("./routes/admin.routes");
+const auditorRoutes = require("./routes/auditor.routes");
 const categoryRoutes = require("./routes/category.routes");
 const productRoutes = require("./routes/product.routes");
 const cartRoutes = require("./routes/cart.routes");
@@ -29,10 +31,19 @@ const {
 
 const app = express();
 
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
 app.use(helmet());
-app.use("/uploads", express.static(path.join(__dirname, "../uploads"), { dotfiles: "deny", index: false }));
+
+app.use(
+    "/uploads",
+    express.static(path.join(__dirname, "../uploads"), {
+        dotfiles: "deny",
+        index: false
+    })
+);
+
 app.use(express.json({
     limit: "1mb",
     verify: (req, res, buf) => {
@@ -41,6 +52,7 @@ app.use(express.json({
         }
     }
 }));
+
 // Session management
 app.use(sessionMiddleware);
 
@@ -67,12 +79,17 @@ app.use((req, res, next) => {
 
 // Authentication routes
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/auth", passwordResetRoutes);
 
 // Vendor application routes
 app.use("/api/v1/vendors", vendorRoutes);
 
 // Store administrator routes
 app.use("/api/v1/admin", adminRoutes);
+
+// Security auditor routes
+app.use("/api/v1/auditor", auditorRoutes);
+
 app.use("/api/v1/categories", categoryRoutes);
 app.use("/api/v1/products", productRoutes);
 app.use("/api/v1/cart", cartRoutes);
@@ -126,4 +143,3 @@ app.get("/api/v1/admin/test", requireRole("STORE_ADMIN"), (req, res) => {
 });
 
 module.exports = app;
-
