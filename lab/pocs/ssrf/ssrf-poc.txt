@@ -1,0 +1,1 @@
+﻿M3 SSRF BEFORE - LOCAL LAB ONLY`r`nRequest: GET http://127.0.0.1:4174/ssrf/before?url=http%3A%2F%2F127.0.0.1%3A4180%2F`r`nExpected: HTTP 200`r`nObserved: LAB SSRF BEFORE - SERVER FETCH RESULT: M3_INTERNAL_CANARY_ONLY`r`nScope: isolated localhost canary only.

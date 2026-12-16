@@ -1,0 +1,29 @@
+﻿M3 API Recon - Findings
+Scope: Local Secure University e-Store application.
+
+1. Runtime route checks:
+GET /api/v1/categories/all -> HTTP 401 (authentication required).
+GET /api/v1/products/mine -> HTTP 401 (authentication required).
+GET /internal/payment through public Nginx -> frontend SPA HTML; internal route is not publicly proxied.
+GET /api/v1/internal/payment -> HTTP 404.
+GET /paylab/checkout.js -> HTTP 404 in production mode.
+GET /paylab/checkout -> HTTP 400 when required checkout parameters are absent.
+
+2. Internal service verification:
+PayLab reaches Express over the private Docker network using http://app:3000/internal/payment.
+A request with X-Internal-Service-Token and a nonexistent test reference returned HTTP 404 Payment not found, confirming the route was reached and token validation passed.
+PayLab reached /api/v1/health over the same network and received HTTP 200.
+The internal payment route is intentionally not exposed through public Nginx routing.
+
+3. Security observations:
+Internal payment lookup requires X-Internal-Service-Token and uses crypto.timingSafeEqual.
+Vendor application requires authentication and CUSTOMER role; storeName and storeDescription lengths are validated.
+PayLab checkout.js is unavailable in production mode.
+
+4. Assessment:
+No vulnerability was confirmed by these API reconnaissance checks.
+The public /internal/payment response is frontend SPA fallback, not access to the internal payment handler.
+Review and update api/openapi.yaml for intended supported routes absent from the documented path inventory.
+
+Evidence: app/src/app.js, app/src/routes/*.js, PayLab configuration, and local runtime checks.
+Status: static route inventory and selected runtime checks completed.

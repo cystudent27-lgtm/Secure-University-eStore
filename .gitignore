@@ -49,3 +49,17 @@ evidence/estore_db_backup.sql
 
 # Local backup files
 *.bak
+
+# M3 local destructive utility and Nginx backups
+db/03_reset.js
+proxy/*.before-*
+proxy/*.m3-backup
+proxy/*.pre-*
+proxy/*.report-only-backup
+
+# M3 LAB dependencies, logs and local backups
+lab/node_modules/
+lab/**/*.log
+lab/*.log
+lab/**/*.pre-*
+lab/*.pre-*

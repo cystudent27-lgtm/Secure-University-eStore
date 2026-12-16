@@ -1,0 +1,14 @@
+const express = require("../app/node_modules/express");
+const app = express();
+const session = require("../app/node_modules/express-session");
+const crypto = require("crypto");
+app.use(session({ secret: "M3-local-lab-session-secret-change-me", resave: false, saveUninitialized: true, cookie: { httpOnly: true, sameSite: "lax" } }));
+app.use((req, res, next) => { if (!req.session.csrfToken) req.session.csrfToken = crypto.randomBytes(32).toString("hex"); next(); });
+app.use(express.urlencoded({ extended: false }));
+app.use(express.json());
+app.get("/", (req, res) => res.send("M3 Local Vulnerable Lab - Ready"));
+const HOST = "127.0.0.1";
+const PORT = 4174;
+app.listen(PORT, HOST, () => console.log(`M3 LAB running at http://${HOST}:${PORT}`));
+const labRoutes = require("./routes");
+app.use("/", labRoutes);

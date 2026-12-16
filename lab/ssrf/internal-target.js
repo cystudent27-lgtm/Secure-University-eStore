@@ -1,0 +1,1 @@
+const http = require('http'); const HOST = '127.0.0.1'; const PORT = 4180; http.createServer((req,res) => { res.writeHead(200, {'Content-Type':'text/plain'}); res.end('M3_INTERNAL_CANARY_ONLY'); }).listen(PORT,HOST,() => console.log('M3 internal canary listening on '+HOST+':'+PORT));

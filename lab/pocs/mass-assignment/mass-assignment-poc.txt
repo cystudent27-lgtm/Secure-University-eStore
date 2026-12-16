@@ -1,0 +1,11 @@
+﻿M3 Mass Assignment - Before/After
+BEFORE: POST /mass-assignment/before
+Payload: {"name":"Demo Customer","role":"STORE_ADMIN","is_admin":true}
+Observed: role=STORE_ADMIN; is_admin=true
+Result: Vulnerable behavior reproduced in isolated local lab.
+
+AFTER: POST /mass-assignment/profile
+Same payload submitted.
+Observed: role=CUSTOMER; is_admin=false; name updated.
+Result: Allowlist accepted name and ignored role/is_admin.
+Scope: 127.0.0.1 local academic lab only.
