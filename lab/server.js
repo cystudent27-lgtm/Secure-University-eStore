@@ -2,7 +2,7 @@ const express = require("../app/node_modules/express");
 const app = express();
 const session = require("../app/node_modules/express-session");
 const crypto = require("crypto");
-app.use(session({ secret: "M3-local-lab-session-secret-change-me", resave: false, saveUninitialized: true, cookie: { httpOnly: true, sameSite: "lax" } }));
+app.use(session({ secret: process.env.LAB_SESSION_SECRET || crypto.randomBytes(32).toString("hex"), resave: false, saveUninitialized: true, cookie: { httpOnly: true, sameSite: "lax" } }));
 app.use((req, res, next) => { if (!req.session.csrfToken) req.session.csrfToken = crypto.randomBytes(32).toString("hex"); next(); });
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());

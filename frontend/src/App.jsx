@@ -18,6 +18,7 @@ function App() {
   const [error, setError] = useState("");
   const [user, setUser] = useState(null);
   const [csrfToken, setCsrfToken] = useState("");
+  const [orders, setOrders] = useState([]);
   const [showLogin, setShowLogin] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [showVendorForm, setShowVendorForm] = useState(false);
@@ -380,7 +381,20 @@ function App() {
     };
   }, []);
 
-  async function handleLogin(event) {
+    useEffect(() => {
+    if (user?.role !== "CUSTOMER") { setOrders([]); return; }
+    const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${scheme}//${window.location.host}/ws/orders`);
+    ws.onmessage = (event) => {
+      try {
+        const message = JSON.parse(event.data);
+        if (message.type === "orders" && Array.isArray(message.orders)) setOrders(message.orders);
+        if (message.type === "order_status") setOrders(current => current.map(order => Number(order.order_id) === Number(message.order_id) ? { ...order, order_status: message.order_status } : order));
+      } catch { /* Ignore invalid socket messages. */ }
+    };
+    return () => ws.close();
+  }, [user]);
+async function handleLogin(event) {
     event.preventDefault();
     setAuthLoading(true);
     setAuthMessage("");
@@ -816,7 +830,16 @@ function App() {
               <h2>Your shopping bag.</h2>
             </div>
 
-            {cartItems.length === 0 ? (
+            <div className="orders-status" style={{ margin: "18px 0", padding: "16px", border: "1px solid #efdee3", borderRadius: "12px" }}>
+  <h3>My orders</h3>
+  {orders.length === 0 ? <p>No orders to track yet.</p> : orders.map(order => (
+    <div key={order.order_id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #efdee3" }}>
+      <strong>Order #{order.order_id}</strong>
+      <span>{order.order_status}</span>
+    </div>
+  ))}
+</div>
+{cartItems.length === 0 ? (
               <div className="empty-state cart-empty">
                 <span>â™،</span>
                 <h3>Your bag is waiting.</h3>

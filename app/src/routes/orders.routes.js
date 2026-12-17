@@ -1,10 +1,15 @@
-
+﻿
 const express = require("express");
 const crypto = require("crypto");
 const pool = require("../config/database");
 const { requireAuth, requireRole } = require("../middleware/auth.middleware");
 
 const router = express.Router();
+async function logIdorAttempt(req, id) {
+    try {
+        await pool.execute("INSERT INTO SECURITY_EVENTS (user_id,event_type,severity,source_ip,description,endpoint) VALUES (?,?,?,?,?,?)", [req.session?.user?.user_id || null,"IDOR_ATTEMPT","HIGH",req.ip,"Unauthorized order access attempt: "+id,req.originalUrl]);
+    } catch (e) { console.error("IDOR log failed:",e.message); }
+}
 
 const PAYMENT_CURRENCY = process.env.PAYMENT_CURRENCY || "JOD";
 const PAYMENT_PROVIDER = "PayLab";
@@ -537,6 +542,7 @@ router.get(
             );
 
             if (orders.length === 0) {
+                await logIdorAttempt(req, orderId);
                 return res.status(404).json({
                     success: false,
                     message: "Order not found."
@@ -600,3 +606,4 @@ router.get(
 );
 
 module.exports = router;
+

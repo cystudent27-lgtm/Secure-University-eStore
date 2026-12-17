@@ -33,7 +33,52 @@ function issueCsrfToken(req, res) {
     });
 }
 
+function isTrustedRequestOrigin(req) {
+    const configuredOrigins = [
+        process.env.PUBLIC_APP_URL,
+        ...(process.env.CSRF_TRUSTED_ORIGINS || "").split(",")
+    ].filter(Boolean);
+
+    const trustedOrigins = new Set();
+
+    for (const value of configuredOrigins) {
+        try {
+            trustedOrigins.add(new URL(value.trim()).origin);
+        } catch {
+            // Ignore invalid configured origins.
+        }
+    }
+
+    const origin = req.get("Origin");
+    const referer = req.get("Referer");
+
+    if (!origin && !referer) {
+        return false;
+    }
+
+    for (const value of [origin, referer].filter(Boolean)) {
+        try {
+            const parsed = new URL(value);
+
+            if (!trustedOrigins.has(parsed.origin)) {
+                return false;
+            }
+        } catch {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 function requireCsrfToken(req, res, next) {
+    if (!isTrustedRequestOrigin(req)) {
+        return res.status(403).json({
+            success: false,
+            message: "Untrusted or missing request origin"
+        });
+    }
+
     const sessionToken = req.session?.csrfToken;
     const requestToken = req.get("X-CSRF-Token");
 

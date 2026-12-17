@@ -1,29 +1,29 @@
-﻿M3 API Recon - Findings
-Scope: Local Secure University e-Store application.
+﻿M3 T8 - API RECON FINAL RESULTS
+Date: 2026-12-17
+Method: Authorized PowerShell API reconnaissance; Burp Intruder was not used.
 
-1. Runtime route checks:
-GET /api/v1/categories/all -> HTTP 401 (authentication required).
-GET /api/v1/products/mine -> HTTP 401 (authentication required).
-GET /internal/payment through public Nginx -> frontend SPA HTML; internal route is not publicly proxied.
-GET /api/v1/internal/payment -> HTTP 404.
-GET /paylab/checkout.js -> HTTP 404 in production mode.
-GET /paylab/checkout -> HTTP 400 when required checkout parameters are absent.
+CONFIRMED RESULTS:
+GET /api/v1/health -> 200
+GET /api/v1/products -> 200
+GET /api/v1/categories -> 200
+GET /api/v1/products/mine -> 401 (authentication required)
+GET /api/v1/categories/all -> 401 (authentication required)
+Base/hidden probes: /auth, /admin, /auditor, /hidden-test, /internal -> 404
+Public /internal/payment and undocumented image route are not exposed as API endpoints.
+OPTIONS /api/v1/auth/login -> 204
+PUT/PATCH/DELETE /api/v1/auth/login -> 404
+POST empty JSON -> 400
+POST XML/text unsupported content types -> 415
+PayLab internal route/token validation was checked privately.
 
-2. Internal service verification:
-PayLab reaches Express over the private Docker network using http://app:3000/internal/payment.
-A request with X-Internal-Service-Token and a nonexistent test reference returned HTTP 404 Payment not found, confirming the route was reached and token validation passed.
-PayLab reached /api/v1/health over the same network and received HTTP 200.
-The internal payment route is intentionally not exposed through public Nginx routing.
+OPENAPI DOCUMENTATION DISCREPANCIES:
+Documented password paths: /auth/password/forgot and /auth/password/reset.
+Actual password paths: /api/v1/auth/forgot-password and /api/v1/auth/reset-password.
+Documented vendor product paths differ from actual /api/v1/products routes.
+Documented image-from-url vendor path does not match the implemented /api/v1/products/{productId}/image-from-url route.
 
-3. Security observations:
-Internal payment lookup requires X-Internal-Service-Token and uses crypto.timingSafeEqual.
-Vendor application requires authentication and CUSTOMER role; storeName and storeDescription lengths are validated.
-PayLab checkout.js is unavailable in production mode.
-
-4. Assessment:
-No vulnerability was confirmed by these API reconnaissance checks.
-The public /internal/payment response is frontend SPA fallback, not access to the internal payment handler.
-Review and update api/openapi.yaml for intended supported routes absent from the documented path inventory.
-
-Evidence: app/src/app.js, app/src/routes/*.js, PayLab configuration, and local runtime checks.
-Status: static route inventory and selected runtime checks completed.
+CONCLUSION:
+No exploitable API vulnerability was confirmed during these reconnaissance checks.
+Authentication and unsupported content-type responses were observed as expected.
+OpenAPI path discrepancies are documentation inconsistencies requiring synchronization.
+Raw scan results: api-recon-powershell.csv

@@ -6,7 +6,7 @@
 - **University:** Al al-Bayt University
 - **Semester:** First Semester 2026/2027
 - **Group:** 1
-- **Milestone:** M2 – Implementation and Functional Testing
+- **Milestone:** M3 – Security Testing and Hardening
 - **Project Type:** Secure University E-Commerce Platform
 
 ## Team Members
@@ -93,7 +93,7 @@ The verified seed data includes:
 - 400 reviews.
 - 10 coupons.
 
-Product names and descriptions currently include generated demonstration data for M2 functional testing. They are not intended to represent a final commercial product catalogue.
+Product names and descriptions include generated demonstration data for development and security testing. They are not intended to represent a final commercial product catalogue.
 
 ## Repository Structure
 
@@ -162,9 +162,9 @@ docker compose ps
 
 The application is accessed through the Nginx reverse proxy.
 
-## Functional Testing
+## Functional and Security Testing
 
-M2 functional verification was performed in the local Docker environment.
+Functional verification was performed in the local Docker environment. M3 security testing was also completed in the authorized local LAB and secure application.
 
 The verified scenarios include:
 
@@ -180,7 +180,7 @@ The verified scenarios include:
 - Password reset email delivery through Mailpit.
 - Frontend production build.
 
-Testing evidence and the detailed manual test results are maintained as milestone documentation.
+M3 security test results are recorded in M3_SecurityTests.xlsx. Vulnerability details and remediation are documented in M3_Vulnerabilities.pdf, with supporting evidence under evidence/burp/ and authorized PoCs under lab/pocs/.
 
 ## Security Testing Scope
 
@@ -199,11 +199,11 @@ All security experiments are restricted to the group's authorized local environm
 
 ## Project Status
 
-**M2 – Implementation and Functional Testing**
+**M3 – Security Testing and Hardening**
 
 The application services, database, frontend, payment simulation, reverse proxy, and supporting development services have been implemented and functionally verified in the local environment.
 
-Final milestone documentation, evidence organization, and repository preparation are part of the M2 delivery process.
+M3 covers security testing and remediation for IDOR, stored/reflected/DOM XSS, CSRF, XXE, SSRF, mass assignment, API reconnaissance, and clickjacking. All experiments are restricted to the authorized local environment. See lab/README_SAFETY.md before running LAB demonstrations. M4 final assessment and documentation remain separate deliverables.
 
 ## Safety Notice
 

@@ -1,6 +1,7 @@
-const express = require("express");
+﻿const express = require("express");
 const crypto = require("crypto");
 const pool = require("../config/database");
+const { notifyOrderStatus } = require("../order-socket");
 
 const router = express.Router();
 
@@ -171,6 +172,7 @@ router.post("/webhook", async (req, res) => {
                 p.currency,
                 p.provider,
                 o.order_status,
+                                       o.customer_id,
                 o.coupon_id
              FROM PAYMENTS p
              INNER JOIN ORDERS o ON o.order_id = p.order_id
@@ -185,6 +187,7 @@ router.post("/webhook", async (req, res) => {
         }
 
         const payment = payments[0];
+        const paymentCustomerId = payment.customer_id;
 
         // Only pending PayLab payments can be processed.
         if (
@@ -287,6 +290,7 @@ router.post("/webhook", async (req, res) => {
 
         await connection.commit();
         transactionActive = false;
+        notifyOrderStatus(paymentCustomerId, order_id, status === "SUCCESS" ? "PAID" : "CANCELLED");
 
         return res.status(200).json({
             success: true,
@@ -338,3 +342,5 @@ router.post("/webhook", async (req, res) => {
 });
 
 module.exports = router;
+
+
