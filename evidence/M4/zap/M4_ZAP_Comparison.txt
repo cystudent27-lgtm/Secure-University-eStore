@@ -1,0 +1,23 @@
+M4 ZAP Security Comparison
+Date: 2026-12-25
+LAB: http://127.0.0.1:4174
+Secure: http://localhost:8080
+
+FILE: .\evidence\M4\zap\M4_ZAP_LAB_Alerts.json | TOTAL INSTANCES: 11
+Medium: 4
+Low: 4
+Informational: 3
+- Missing Anti-clickjacking Header
+- CSP: Failure to Define Directive with No Fallback
+- Content Security Policy (CSP) Header Not Set
+- Server Leaks Information via "X-Powered-By" HTTP Response Header Field(s)
+- X-Content-Type-Options Header Missing
+- Session Management Response Identified
+
+FILE: .\evidence\M4\zap\M4_ZAP_Alerts.json | TOTAL INSTANCES: 9
+Informational: 6
+Medium: 3
+- Content Security Policy (CSP) Report-Only Header Found
+- CSP: style-src unsafe-inline
+- Modern Web Application
+

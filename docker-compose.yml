@@ -1,3 +1,4 @@
+
 name: secure-university-estore
 
 services:
@@ -81,8 +82,11 @@ services:
     image: axllent/mailpit:latest
     container_name: estore-mailpit-m2
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
     networks:
       - internal
+      - public
 
   frontend:
     build: ./frontend

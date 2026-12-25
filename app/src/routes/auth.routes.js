@@ -3,15 +3,161 @@ const express = require("express");
 const bcrypt = require("bcrypt");
 const crypto = require("crypto");
 const nodemailer = require("nodemailer");
+const { rateLimit } = require("express-rate-limit");
 const pool = require("../config/database");
 
 const router = express.Router();
+
+const LOGIN_WINDOW_MINUTES = 15;
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_MINUTES = 15;
+const MFA_PENDING_MINUTES = 5;
 
 const transporter = nodemailer.createTransport({
   host: process.env.MAIL_HOST || "mailpit",
   port: Number(process.env.MAIL_PORT || 1025),
   secure: false
 });
+
+const loginIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many login attempts. Please try again later."
+  },
+  handler: async (req, res, next, options) => {
+    try {
+      await logSecurityEvent({
+        userId: null,
+        eventType: "LOGIN_IP_RATE_LIMITED",
+        severity: "HIGH",
+        sourceIp: req.ip,
+        description: "Login requests exceeded the IP rate limit",
+        endpoint: "/api/v1/auth/login"
+      });
+    } catch (error) {
+      console.error("Login rate-limit logging failed:", error.code || "UNKNOWN_ERROR");
+    }
+
+    return res.status(options.statusCode).json(options.message);
+  }
+});
+
+async function logSecurityEvent({
+  userId = null,
+  eventType,
+  severity,
+  sourceIp,
+  description,
+  endpoint = "/api/v1/auth/login"
+}) {
+  await pool.execute(
+    `INSERT INTO SECURITY_EVENTS
+      (user_id, event_type, severity, source_ip, description, endpoint)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      userId,
+      eventType,
+      severity,
+      sourceIp || null,
+      description || null,
+      endpoint
+    ]
+  );
+}
+
+function getEmailHash(email) {
+  return crypto.createHash("sha256").update(email).digest("hex");
+}
+
+async function recordFailedLogin(emailHash, userId, sourceIp) {
+  const connection = await pool.getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    const [rows] = await connection.execute(
+      `SELECT failed_attempts, window_started_at, locked_until
+       FROM LOGIN_ATTEMPTS
+       WHERE email_hash = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [emailHash]
+    );
+
+    const now = Date.now();
+    let failedAttempts = 1;
+    let windowStartedAt = new Date();
+    let lockedUntil = null;
+
+    if (rows.length > 0) {
+      const current = rows[0];
+      const windowAge = now - new Date(current.window_started_at).getTime();
+
+      if (current.locked_until && new Date(current.locked_until).getTime() > now) {
+        await connection.rollback();
+        return {
+          locked: true,
+          lockedUntil: current.locked_until
+        };
+      }
+
+      if (windowAge >= LOGIN_WINDOW_MINUTES * 60 * 1000) {
+        failedAttempts = 1;
+      } else {
+        failedAttempts = Number(current.failed_attempts) + 1;
+        windowStartedAt = current.window_started_at;
+      }
+    }
+
+    if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+      lockedUntil = new Date(now + LOCKOUT_MINUTES * 60 * 1000);
+    }
+
+    await connection.execute(
+      `INSERT INTO LOGIN_ATTEMPTS
+        (email_hash, failed_attempts, window_started_at, locked_until)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+        failed_attempts = VALUES(failed_attempts),
+        window_started_at = VALUES(window_started_at),
+        locked_until = VALUES(locked_until)`,
+      [emailHash, failedAttempts, windowStartedAt, lockedUntil]
+    );
+
+    await connection.execute(
+      `INSERT INTO SECURITY_EVENTS
+        (user_id, event_type, severity, source_ip, description, endpoint)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        userId,
+        lockedUntil ? "LOGIN_LOCKED" : "LOGIN_FAILED",
+        lockedUntil ? "HIGH" : "MEDIUM",
+        sourceIp || null,
+        lockedUntil
+          ? "Account temporarily locked after repeated failed login attempts"
+          : "Invalid login credentials",
+        "/api/v1/auth/login"
+      ]
+    );
+
+    await connection.commit();
+
+    return {
+      locked: Boolean(lockedUntil),
+      failedAttempts,
+      lockedUntil
+    };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
 
 router.post("/register", async (req, res) => {
   try {
@@ -64,7 +210,7 @@ router.post("/register", async (req, res) => {
 
     const [result] = await pool.execute(
       `INSERT INTO USERS
-       (full_name, email, password_hash, role)
+        (full_name, email, password_hash, role)
        VALUES (?, ?, ?, 'CUSTOMER')`,
       [normalizedName, normalizedEmail, passwordHash]
     );
@@ -96,7 +242,7 @@ router.post("/register", async (req, res) => {
   }
 });
 
-router.post("/login", async (req, res) => {
+router.post("/login", loginIpLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
 
@@ -113,9 +259,35 @@ router.post("/login", async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    const emailHash = getEmailHash(normalizedEmail);
+
+    const [attemptRows] = await pool.execute(
+      `SELECT failed_attempts, locked_until
+       FROM LOGIN_ATTEMPTS
+       WHERE email_hash = ?
+       LIMIT 1`,
+      [emailHash]
+    );
+
+    if (
+      attemptRows.length > 0 &&
+      attemptRows[0].locked_until &&
+      new Date(attemptRows[0].locked_until).getTime() > Date.now()
+    ) {
+      return res.status(429).json({
+        success: false,
+        message: "Invalid email or password. Please try again later."
+      });
+    }
 
     const [users] = await pool.execute(
-      `SELECT user_id, full_name, email, password_hash, role
+      `SELECT
+         user_id,
+         full_name,
+         email,
+         password_hash,
+         role,
+         mfa_enabled
        FROM USERS
        WHERE email = ?
        LIMIT 1`,
@@ -123,6 +295,10 @@ router.post("/login", async (req, res) => {
     );
 
     if (users.length === 0) {
+      await bcrypt.hash(password, 12);
+
+      await recordFailedLogin(emailHash, null, req.ip);
+
       return res.status(401).json({
         success: false,
         message: "Invalid email or password"
@@ -133,11 +309,20 @@ router.post("/login", async (req, res) => {
     const passwordMatches = await bcrypt.compare(password, user.password_hash);
 
     if (!passwordMatches) {
+      await recordFailedLogin(emailHash, user.user_id, req.ip);
+
       return res.status(401).json({
         success: false,
         message: "Invalid email or password"
       });
     }
+
+    await pool.execute(
+      "DELETE FROM LOGIN_ATTEMPTS WHERE email_hash = ?",
+      [emailHash]
+    );
+
+    const requiresMfa = ["VENDOR", "STORE_ADMIN"].includes(user.role);
 
     req.session.regenerate((sessionError) => {
       if (sessionError) {
@@ -146,6 +331,37 @@ router.post("/login", async (req, res) => {
         return res.status(500).json({
           success: false,
           message: "Unable to create a session"
+        });
+      }
+
+      if (requiresMfa) {
+        req.session.pendingMfa = {
+          user_id: user.user_id,
+          full_name: user.full_name,
+          email: user.email,
+          role: user.role,
+          expiresAt: Date.now() + MFA_PENDING_MINUTES * 60 * 1000
+        };
+
+        return req.session.save((saveError) => {
+          if (saveError) {
+            console.error("Pending MFA session save error:", saveError.code || "UNKNOWN_ERROR");
+
+            return res.status(500).json({
+              success: false,
+              message: "Unable to save the verification session"
+            });
+          }
+
+          return res.status(200).json({
+            success: true,
+            requiresMfa: true,
+            setupRequired: Number(user.mfa_enabled) !== 1,
+            message: Number(user.mfa_enabled) === 1
+              ? "Two-factor verification is required"
+              : "Two-factor authentication setup is required",
+            expiresIn: MFA_PENDING_MINUTES * 60
+          });
         });
       }
 
@@ -203,7 +419,6 @@ router.post("/forgot-password", async (req, res) => {
       [email]
     );
 
-    // Always return the same response to prevent account enumeration.
     if (users.length === 0) {
       return res.status(200).json({
         success: true,
@@ -222,7 +437,7 @@ router.post("/forgot-password", async (req, res) => {
 
     await pool.execute(
       `INSERT INTO PASSWORD_RESET_TOKENS
-       (user_id, token_hash, expires_at)
+        (user_id, token_hash, expires_at)
        VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 15 MINUTE))`,
       [user.user_id, tokenHash]
     );

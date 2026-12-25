@@ -25,7 +25,12 @@ function App() {
   const [authMessage, setAuthMessage] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [vendorProducts, setVendorProducts] = useState([]);
-  const [vendorMessage, setVendorMessage] = useState("");
+  const [vendorMessage, setVendorMessage] = useState([]);
+
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaSetupRequired, setMfaSetupRequired] = useState(false);
+  const [mfaSecret, setMfaSecret] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
 
   const [showCheckout, setShowCheckout] = useState(false);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -381,20 +386,41 @@ function App() {
     };
   }, []);
 
-    useEffect(() => {
-    if (user?.role !== "CUSTOMER") { setOrders([]); return; }
+  useEffect(() => {
+    if (user?.role !== "CUSTOMER") {
+      setOrders([]);
+      return;
+    }
+
     const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${scheme}//${window.location.host}/ws/orders`);
+
     ws.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data);
-        if (message.type === "orders" && Array.isArray(message.orders)) setOrders(message.orders);
-        if (message.type === "order_status") setOrders(current => current.map(order => Number(order.order_id) === Number(message.order_id) ? { ...order, order_status: message.order_status } : order));
-      } catch { /* Ignore invalid socket messages. */ }
+
+        if (message.type === "orders" && Array.isArray(message.orders)) {
+          setOrders(message.orders);
+        }
+
+        if (message.type === "order_status") {
+          setOrders((current) =>
+            current.map((order) =>
+              Number(order.order_id) === Number(message.order_id)
+                ? { ...order, order_status: message.order_status }
+                : order
+            )
+          );
+        }
+      } catch {
+        /* Ignore invalid socket messages. */
+      }
     };
+
     return () => ws.close();
   }, [user]);
-async function handleLogin(event) {
+
+  async function handleLogin(event) {
     event.preventDefault();
     setAuthLoading(true);
     setAuthMessage("");
@@ -422,6 +448,47 @@ async function handleLogin(event) {
         throw new Error(data.message || "Login failed.");
       }
 
+      if (data.requiresMfa) {
+        setMfaRequired(true);
+        setMfaSetupRequired(Boolean(data.setupRequired));
+        setMfaCode("");
+        setMfaSecret("");
+
+        if (data.setupRequired) {
+          const mfaToken = await refreshCsrfToken();
+
+          const setupResponse = await fetch("/api/v1/auth/mfa/setup", {
+            method: "POST",
+            credentials: "include",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": mfaToken,
+            },
+            body: JSON.stringify({}),
+          });
+
+          const setupData = await setupResponse.json();
+
+          if (!setupResponse.ok || !setupData.success) {
+            throw new Error(
+              setupData.message || "Unable to start MFA setup."
+            );
+          }
+
+          setMfaSecret(setupData.secret);
+          setAuthMessage(
+            "MFA setup required. Add this secret to your authenticator app."
+          );
+        } else {
+          setAuthMessage(
+            "Enter the six-digit code from your authenticator app."
+          );
+        }
+
+        await refreshCsrfToken();
+        return;
+      }
+
       setUser(data.user);
       setShowLogin(false);
       setAuthMessage(`Welcome, ${data.user.full_name}!`);
@@ -446,25 +513,100 @@ async function handleLogin(event) {
     }
   }
 
+  async function handleMfaVerify(event) {
+    event.preventDefault();
+
+    if (mfaCode.length !== 6) {
+      setAuthMessage("Enter a valid six-digit authenticator code.");
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthMessage("");
+
+    try {
+      const token = await refreshCsrfToken();
+
+      const response = await fetch("/api/v1/auth/mfa/verify", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": token,
+        },
+        body: JSON.stringify({
+          code: mfaCode,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "MFA verification failed.");
+      }
+
+      setUser(data.user);
+      setMfaRequired(false);
+      setMfaSetupRequired(false);
+      setMfaSecret("");
+      setMfaCode("");
+      setShowLogin(false);
+      setAuthMessage(`Welcome, ${data.user.full_name}!`);
+
+      await refreshCsrfToken();
+
+      if (data.user.role === "VENDOR") {
+        await loadVendorProducts();
+      }
+    } catch (err) {
+      setAuthMessage(err.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
   async function handleForgotPassword(event) {
     event.preventDefault();
     setAuthLoading(true);
     setAuthMessage("");
+
     try {
       const form = new FormData(event.currentTarget);
       const token = csrfToken || await refreshCsrfToken();
+
       const response = await fetch("/api/v1/auth/forgot-password", {
-        method: "POST", credentials: "include",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
-        body: JSON.stringify({ email: form.get("email") }),
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": token,
+        },
+        body: JSON.stringify({
+          email: form.get("email"),
+        }),
       });
+
       const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.message || "Unable to send reset email.");
-      setAuthMessage(data.message || "If an active account exists, password reset instructions have been sent.");
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to send reset email."
+        );
+      }
+
+      setAuthMessage(
+        data.message ||
+        "If an active account exists, password reset instructions have been sent."
+      );
+
       setShowForgotPassword(false);
-    } catch (err) { setAuthMessage(err.message); }
-    finally { setAuthLoading(false); }
+    } catch (err) {
+      setAuthMessage(err.message);
+    } finally {
+      setAuthLoading(false);
+    }
   }
+
   async function handleLogout() {
     setAuthLoading(true);
     setAuthMessage("");
@@ -476,8 +618,10 @@ async function handleLogin(event) {
         method: "POST",
         credentials: "include",
         headers: {
+          "Content-Type": "application/json",
           "X-CSRF-Token": token,
         },
+        body: JSON.stringify({}),
       });
 
       const data = await response.json();
@@ -495,6 +639,10 @@ async function handleLogin(event) {
       setCheckoutMessage("");
       setVendorProducts([]);
       setShowVendorForm(false);
+      setMfaRequired(false);
+      setMfaSetupRequired(false);
+      setMfaSecret("");
+      setMfaCode("");
       setAuthMessage("You have signed out successfully.");
 
       await refreshCsrfToken();
@@ -712,7 +860,7 @@ async function handleLogin(event) {
 
       {(showLogin || showVendorForm || authMessage) && (
         <section className="account-panel">
-          {showLogin && !user && !showForgotPassword && (
+          {showLogin && !user && !showForgotPassword && !mfaRequired && (
             <form className="account-form" onSubmit={handleLogin}>
               <div className="panel-heading">
                 <span className="section-kicker">WELCOME BACK</span>
@@ -746,6 +894,8 @@ async function handleLogin(event) {
               >
                 {authLoading ? "Signing in..." : "Sign in →"}
               </button>
+              <button type="button" className="panel-close" onClick={() => { setAuthMessage(""); setShowForgotPassword(true); }}>Forgot Password?</button>
+
 
               <button
                 type="button"
@@ -753,6 +903,139 @@ async function handleLogin(event) {
                 onClick={() => setShowLogin(false)}
               >
                 Close
+              </button>
+            </form>
+          )}
+
+          {mfaRequired && !user && (
+            <form className="account-form" onSubmit={handleMfaVerify}>
+              <div className="panel-heading">
+                <span className="section-kicker">
+                  TWO-FACTOR AUTHENTICATION
+                </span>
+                <h2>
+                  {mfaSetupRequired
+                    ? "Set up your authenticator."
+                    : "Verify your identity."}
+                </h2>
+              </div>
+
+              {mfaSetupRequired && (
+                <>
+                  <p>
+                    Open Google Authenticator or another compatible
+                    authenticator app. Add a new account using this setup key.
+                  </p>
+
+                  <label>
+                    Authenticator setup key
+                    <input
+                      type="text"
+                      value={mfaSecret}
+                      readOnly
+                      autoComplete="off"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    className="panel-close"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(mfaSecret);
+                        setAuthMessage("Authenticator setup key copied.");
+                      } catch {
+                        setAuthMessage(
+                          "Copy the setup key manually from the field."
+                        );
+                      }
+                    }}
+                  >
+                    Copy setup key
+                  </button>
+                </>
+              )}
+
+              <p>
+                {mfaSetupRequired
+                  ? "After adding the key, enter the current six-digit code shown in your authenticator app."
+                  : "Enter the current six-digit code from your authenticator app."}
+              </p>
+
+              <label>
+                Six-digit authenticator code
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  value={mfaCode}
+                  onChange={(event) =>
+                    setMfaCode(
+                      event.target.value.replace(/\D/g, "").slice(0, 6)
+                    )
+                  }
+                  autoComplete="one-time-code"
+                  required
+                />
+              </label>
+
+              <button
+                className="primary-button"
+                type="submit"
+                disabled={authLoading || mfaCode.length !== 6}
+              >
+                {authLoading ? "Verifying..." : "Verify and continue"}
+              </button>
+
+              <button
+                type="button"
+                className="panel-close"
+                onClick={() => {
+                  setShowLogin(false);
+                  setMfaRequired(false);
+                  setMfaSetupRequired(false);
+                  setMfaSecret("");
+                  setMfaCode("");
+                  setAuthMessage("");
+                }}
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+
+          {showForgotPassword && !user && (
+            <form className="account-form" onSubmit={handleForgotPassword}>
+              <div className="panel-heading">
+                <span className="section-kicker">ACCOUNT RECOVERY</span>
+                <h2>Reset your password.</h2>
+              </div>
+
+              <label>
+                Email address
+                <input
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  required
+                />
+              </label>
+
+              <button
+                className="primary-button"
+                type="submit"
+                disabled={authLoading}
+              >
+                {authLoading ? "Sending..." : "Send reset instructions"}
+              </button>
+
+              <button
+                type="button"
+                className="panel-close"
+                onClick={() => setShowForgotPassword(false)}
+              >
+                Back to sign in
               </button>
             </form>
           )}
@@ -831,17 +1114,18 @@ async function handleLogin(event) {
             </div>
 
             <div className="orders-status" style={{ margin: "18px 0", padding: "16px", border: "1px solid #efdee3", borderRadius: "12px" }}>
-  <h3>My orders</h3>
-  {orders.length === 0 ? <p>No orders to track yet.</p> : orders.map(order => (
-    <div key={order.order_id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #efdee3" }}>
-      <strong>Order #{order.order_id}</strong>
-      <span>{order.order_status}</span>
-    </div>
-  ))}
-</div>
-{cartItems.length === 0 ? (
+              <h3>My orders</h3>
+              {orders.length === 0 ? <p>No orders to track yet.</p> : orders.map(order => (
+                <div key={order.order_id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #efdee3" }}>
+                  <strong>Order #{order.order_id}</strong>
+                  <span>{order.order_status}</span>
+                </div>
+              ))}
+            </div>
+
+            {cartItems.length === 0 ? (
               <div className="empty-state cart-empty">
-                <span>â™،</span>
+                <span>♥</span>
                 <h3>Your bag is waiting.</h3>
                 <p>Add something lovely from the campus edit.</p>
               </div>
@@ -872,12 +1156,14 @@ async function handleLogin(event) {
                         className="category-chip"
                         disabled={cartActionLoading}
                         aria-label={`Decrease quantity of ${item.product_name}`}
-                        onClick={() => handleCartQuantityChange(
-                          item.product_id,
-                          Number(item.quantity) - 1
-                        )}
+                        onClick={() =>
+                          handleCartQuantityChange(
+                            item.product_id,
+                            Number(item.quantity) - 1
+                          )
+                        }
                       >
-                        âˆ’
+                        −
                       </button>
 
                       <strong>{item.quantity}</strong>
@@ -890,10 +1176,12 @@ async function handleLogin(event) {
                           Number(item.quantity) >= Number(item.stock_quantity)
                         }
                         aria-label={`Increase quantity of ${item.product_name}`}
-                        onClick={() => handleCartQuantityChange(
-                          item.product_id,
-                          Number(item.quantity) + 1
-                        )}
+                        onClick={() =>
+                          handleCartQuantityChange(
+                            item.product_id,
+                            Number(item.quantity) + 1
+                          )
+                        }
                       >
                         +
                       </button>
@@ -1147,7 +1435,7 @@ async function handleLogin(event) {
               </div>
 
               <label>
-                Product image (JPEG, PNG, or WEBP â€” max 5 MB)
+                Product image (JPEG, PNG, or WEBP — max 5 MB)
                 <input
                   name="image"
                   type="file"
@@ -1204,309 +1492,309 @@ async function handleLogin(event) {
       {user?.role === "STORE_ADMIN" && <AdminDashboard />}
       {user?.role === "SECURITY_AUDITOR" && <AuditorDashboard />}
 
-{!["STORE_ADMIN", "SECURITY_AUDITOR"].includes(user?.role) && (
-      <main>
-        <section className="hero" id="home">
-          <div className="hero-side-note">
-            CURATED FOR CAMPUS LIFE آ· EST. 2026
-          </div>
-
-          <div className="hero-content">
-            <div className="hero-kicker">
-              <span className="kicker-line"></span>
-              A BETTER WAY TO CAMPUS SHOP
+      {!["STORE_ADMIN", "SECURITY_AUDITOR"].includes(user?.role) && (
+        <main>
+          <section className="hero" id="home">
+            <div className="hero-side-note">
+              CURATED FOR CAMPUS LIFE · EST. 2026
             </div>
 
-            <h1>
-              Your days,<br />
-              <em>beautifully</em><br />
-              equipped<span className="hero-period">.</span>
-            </h1>
+            <div className="hero-content">
+              <div className="hero-kicker">
+                <span className="kicker-line"></span>
+                A BETTER WAY TO CAMPUS SHOP
+              </div>
 
-            <p>
-              From everyday essentials to little things that make a big
-              difference. Find your next favorite, all in one place.
-            </p>
+              <h1>
+                Your days,<br />
+                <em>beautifully</em><br />
+                equipped<span className="hero-period">.</span>
+              </h1>
 
-            <div className="hero-actions">
-              <a className="primary-button" href="#products">
-                Explore the edit <span>→</span>
-              </a>
+              <p>
+                From everyday essentials to little things that make a big
+                difference. Find your next favorite, all in one place.
+              </p>
 
-              <span className="hero-note">
-                A little something for every student.
-              </span>
-            </div>
+              <div className="hero-actions">
+                <a className="primary-button" href="#products">
+                  Explore the edit <span>→</span>
+                </a>
 
-            <div className="hero-index">
-              <span>01 â€” 06</span>
-              <span className="index-line"></span>
-              <span>THE STUDENT COLLECTION</span>
-            </div>
-          </div>
+                <span className="hero-note">
+                  A little something for every student.
+                </span>
+              </div>
 
-          <div className="hero-art">
-            <div className="art-orbit orbit-one"></div>
-            <div className="art-orbit orbit-two"></div>
-
-            <div className="art-stamp">
-              <span>MADE FOR</span>
-              <strong>YOUR<br />EVERYDAY</strong>
-              <span>UNIVERSITY LIFE</span>
-            </div>
-
-            <div className="art-main-card">
-              <span className="art-card-top">
-                THE CAMPUS EDIT آ· NO. 001
-              </span>
-
-              <div className="art-product">&#x2726;</div>
-
-              <div className="art-card-bottom">
-                <span>GOOD FINDS.</span>
-                <strong>GOOD DAYS.</strong>
+              <div className="hero-index">
+                <span>01 — 06</span>
+                <span className="index-line"></span>
+                <span>THE STUDENT COLLECTION</span>
               </div>
             </div>
 
-            <div className="art-mini-card mini-top">
-              <span>✳</span>
-              <small>THE LITTLE<br />THINGS MATTER</small>
+            <div className="hero-art">
+              <div className="art-orbit orbit-one"></div>
+              <div className="art-orbit orbit-two"></div>
+
+              <div className="art-stamp">
+                <span>MADE FOR</span>
+                <strong>YOUR<br />EVERYDAY</strong>
+                <span>UNIVERSITY LIFE</span>
+              </div>
+
+              <div className="art-main-card">
+                <span className="art-card-top">
+                  THE CAMPUS EDIT · NO. 001
+                </span>
+
+                <div className="art-product">&#x2726;</div>
+
+                <div className="art-card-bottom">
+                  <span>GOOD FINDS.</span>
+                  <strong>GOOD DAYS.</strong>
+                </div>
+              </div>
+
+              <div className="art-mini-card mini-top">
+                <span>✳</span>
+                <small>THE LITTLE<br />THINGS MATTER</small>
+              </div>
+
+              <div className="art-mini-card mini-bottom">
+                <span>♥</span>
+                <small>YOUR NEW<br />FAVORITE PLACE</small>
+              </div>
+
+              <span className="art-vertical">
+                DISCOVER · EXPLORE · ENJOY
+              </span>
             </div>
 
-            <div className="art-mini-card mini-bottom">
-              <span>♥</span>
-              <small>YOUR NEW<br />FAVORITE PLACE</small>
+            <div className="hero-bottom-note">
+              <span>01 / A NEW CAMPUS SHOPPING EXPERIENCE</span>
+              <span>SCROLL TO DISCOVER ↓</span>
             </div>
+          </section>
 
-            <span className="art-vertical">
-              DISCOVER آ· EXPLORE آ· ENJOY
-            </span>
-          </div>
+          <section className="manifesto" id="about">
+            <div className="manifesto-label">A NOTE FROM US</div>
 
-          <div className="hero-bottom-note">
-            <span>01 / A NEW CAMPUS SHOPPING EXPERIENCE</span>
-            <span>SCROLL TO DISCOVER â†“</span>
-          </div>
-        </section>
+            <div className="manifesto-content">
+              <h2>University life is a collection of little moments.</h2>
 
-        <section className="manifesto" id="about">
-          <div className="manifesto-label">A NOTE FROM US</div>
-
-          <div className="manifesto-content">
-            <h2>University life is a collection of little moments.</h2>
-
-            <p>
-              The early mornings, the long study sessions, the plans with
-              friends. We bring together the essentials that make all of
-              it a little better.
-            </p>
-          </div>
-
-          <div className="manifesto-mark">s.</div>
-        </section>
-
-        <section className="benefits">
-          <div className="benefit-item">
-            <span className="benefit-number">01</span>
-            <div>
-              <strong>Shop securely</strong>
-              <small>Your safety is always a priority.</small>
-            </div>
-            <span className="benefit-symbol">→</span>
-          </div>
-
-          <div className="benefit-item">
-            <span className="benefit-number">02</span>
-            <div>
-              <strong>Find your favorites</strong>
-              <small>Useful picks for everyday life.</small>
-            </div>
-            <span className="benefit-symbol">✳</span>
-          </div>
-
-          <div className="benefit-item">
-            <span className="benefit-number">03</span>
-            <div>
-              <strong>Made for campus</strong>
-              <small>A marketplace with students in mind.</small>
-            </div>
-            <span className="benefit-symbol">♥</span>
-          </div>
-        </section>
-
-        <section className="products-section" id="products">
-          <div className="section-topline">
-            <span>THE UNIVERSITY MARKETPLACE</span>
-            <span>LIVE STORE COLLECTION</span>
-          </div>
-
-          <div className="section-heading">
-            <div>
-              <span className="section-kicker">A FEW GOOD FINDS</span>
-              <h2>The <em>campus</em> edit<span>.</span></h2>
               <p>
-                Consider this your shortcut to the things you'll love using.
+                The early mornings, the long study sessions, the plans with
+                friends. We bring together the essentials that make all of
+                it a little better.
               </p>
             </div>
 
-            <div className="section-side-note">
-              <span>THOUGHTFULLY</span>
-              <strong>SELECTED</strong>
-              <span>FOR YOUR EVERYDAY</span>
-            </div>
-          </div>
+            <div className="manifesto-mark">s.</div>
+          </section>
 
-          <div className="shop-controls" id="categories">
-            <div className="category-list">
-              {categoryOptions.map((category) => (
-                <button
-                  key={category}
-                  type="button"
-                  className={
-                    selectedCategory === category
-                      ? "category-chip selected"
-                      : "category-chip"
-                  }
-                  onClick={() => setSelectedCategory(category)}
-                >
-                  {category}
-                </button>
-              ))}
+          <section className="benefits">
+            <div className="benefit-item">
+              <span className="benefit-number">01</span>
+              <div>
+                <strong>Shop securely</strong>
+                <small>Your safety is always a priority.</small>
+              </div>
+              <span className="benefit-symbol">→</span>
             </div>
 
-            <label className="search-wrap">
-              <span>⌕</span>
-              <input
-                type="search"
-                placeholder="Find something lovely..."
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                aria-label="Search products"
-              />
-            </label>
-          </div>
-
-          {loading && (
-            <div className="empty-state">
-              <span>✳</span>
-              <h3>Finding lovely things...</h3>
-              <p>Our collection is on its way.</p>
+            <div className="benefit-item">
+              <span className="benefit-number">02</span>
+              <div>
+                <strong>Find your favorites</strong>
+                <small>Useful picks for everyday life.</small>
+              </div>
+              <span className="benefit-symbol">✳</span>
             </div>
-          )}
 
-          {!loading && error && (
-            <div className="empty-state">
-              <span>✳</span>
-              <h3>Something went wrong.</h3>
-              <p>{error}</p>
-
-              <button
-                type="button"
-                className="add-button"
-                onClick={() => window.location.reload()}
-              >
-                Try again →
-              </button>
+            <div className="benefit-item">
+              <span className="benefit-number">03</span>
+              <div>
+                <strong>Made for campus</strong>
+                <small>A marketplace with students in mind.</small>
+              </div>
+              <span className="benefit-symbol">♥</span>
             </div>
-          )}
+          </section>
 
-          {!loading && !error && (
-            <>
-              <div className="product-grid">
-                {filteredProducts.map((product, index) => (
-                  <article
-                    className="product-card"
-                    key={product.product_id}
+          <section className="products-section" id="products">
+            <div className="section-topline">
+              <span>THE UNIVERSITY MARKETPLACE</span>
+              <span>LIVE STORE COLLECTION</span>
+            </div>
+
+            <div className="section-heading">
+              <div>
+                <span className="section-kicker">A FEW GOOD FINDS</span>
+                <h2>The <em>campus</em> edit<span>.</span></h2>
+                <p>
+                  Consider this your shortcut to the things you'll love using.
+                </p>
+              </div>
+
+              <div className="section-side-note">
+                <span>THOUGHTFULLY</span>
+                <strong>SELECTED</strong>
+                <span>FOR YOUR EVERYDAY</span>
+              </div>
+            </div>
+
+            <div className="shop-controls" id="categories">
+              <div className="category-list">
+                {categoryOptions.map((category) => (
+                  <button
+                    key={category}
+                    type="button"
+                    className={
+                      selectedCategory === category
+                        ? "category-chip selected"
+                        : "category-chip"
+                    }
+                    onClick={() => setSelectedCategory(category)}
                   >
-                    <div
-                      className={`product-image product-tone-${(index % 6) + 1}`}
-                    >
-                      <span className="product-number">
-                        {getProductNumber(index)} / {String(products.length).padStart(2, "0")}
-                      </span>
-
-                      <span className="product-label">CAMPUS PICK</span>
-
-                      {product.image_url ? (
-                        <img
-                          src={product.image_url}
-                          alt={product.product_name}
-                          className="product-photo"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <span className="product-emoji">&#x1F6CD;&#xFE0F;</span>
-                      )}
-
-                      <span className="product-image-mark">&#x2665;</span>
-                    </div>
-
-                    <div className="product-info">
-                      <div className="product-meta">
-                        <span>{product.category_name}</span>
-                        <span>{getProductNumber(index)}</span>
-                      </div>
-
-                      <h3>{product.product_name}</h3>
-
-                      <p>
-                        {product.description ||
-                          "A thoughtful find for your everyday campus life."}
-                      </p>
-
-                      <div className="product-bottom">
-                        <strong>{formatPrice(product.price)}</strong>
-
-                        <button
-                          type="button"
-                          className="add-button"
-                          onClick={() => handleAddToCart(product)}
-                          disabled={
-                            cartBusyProductId === product.product_id
-                          }
-                          aria-label={`Add ${product.product_name} to cart`}
-                        >
-                          {cartBusyProductId === product.product_id
-                            ? "Adding..."
-                            : <>Add to bag <span>+</span></>}
-                        </button>
-                      </div>
-                    </div>
-                  </article>
+                    {category}
+                  </button>
                 ))}
               </div>
 
-              {filteredProducts.length === 0 && (
-                <div className="empty-state">
-                  <span>✳</span>
-                  <h3>Nothing here just yet.</h3>
-                  <p>
-                    Try a different search or explore another collection.
-                  </p>
+              <label className="search-wrap">
+                <span>⌕</span>
+                <input
+                  type="search"
+                  placeholder="Find something lovely..."
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  aria-label="Search products"
+                />
+              </label>
+            </div>
+
+            {loading && (
+              <div className="empty-state">
+                <span>✳</span>
+                <h3>Finding lovely things...</h3>
+                <p>Our collection is on its way.</p>
+              </div>
+            )}
+
+            {!loading && error && (
+              <div className="empty-state">
+                <span>✳</span>
+                <h3>Something went wrong.</h3>
+                <p>{error}</p>
+
+                <button
+                  type="button"
+                  className="add-button"
+                  onClick={() => window.location.reload()}
+                >
+                  Try again →
+                </button>
+              </div>
+            )}
+
+            {!loading && !error && (
+              <>
+                <div className="product-grid">
+                  {filteredProducts.map((product, index) => (
+                    <article
+                      className="product-card"
+                      key={product.product_id}
+                    >
+                      <div
+                        className={`product-image product-tone-${(index % 6) + 1}`}
+                      >
+                        <span className="product-number">
+                          {getProductNumber(index)} / {String(products.length).padStart(2, "0")}
+                        </span>
+
+                        <span className="product-label">CAMPUS PICK</span>
+
+                        {product.image_url ? (
+                          <img
+                            src={product.image_url}
+                            alt={product.product_name}
+                            className="product-photo"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="product-emoji">&#x1F6CD;&#xFE0F;</span>
+                        )}
+
+                        <span className="product-image-mark">&#x2665;</span>
+                      </div>
+
+                      <div className="product-info">
+                        <div className="product-meta">
+                          <span>{product.category_name}</span>
+                          <span>{getProductNumber(index)}</span>
+                        </div>
+
+                        <h3>{product.product_name}</h3>
+
+                        <p>
+                          {product.description ||
+                            "A thoughtful find for your everyday campus life."}
+                        </p>
+
+                        <div className="product-bottom">
+                          <strong>{formatPrice(product.price)}</strong>
+
+                          <button
+                            type="button"
+                            className="add-button"
+                            onClick={() => handleAddToCart(product)}
+                            disabled={
+                              cartBusyProductId === product.product_id
+                            }
+                            aria-label={`Add ${product.product_name} to cart`}
+                          >
+                            {cartBusyProductId === product.product_id
+                              ? "Adding..."
+                              : <>Add to bag <span>+</span></>}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
                 </div>
-              )}
-            </>
-          )}
 
-          <div className="collection-footer">
-            <span>END OF THE EDIT</span>
-            <span>GOOD THINGS ARE ALWAYS WORTH DISCOVERING. →</span>
-          </div>
-        </section>
+                {filteredProducts.length === 0 && (
+                  <div className="empty-state">
+                    <span>✳</span>
+                    <h3>Nothing here just yet.</h3>
+                    <p>
+                      Try a different search or explore another collection.
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
 
-        <section className="closing-note">
-          <span className="closing-star">&#x2726;</span>
+            <div className="collection-footer">
+              <span>END OF THE EDIT</span>
+              <span>GOOD THINGS ARE ALWAYS WORTH DISCOVERING. →</span>
+            </div>
+          </section>
 
-          <p>
-            A little more lovely.<br />
-            <em>A little more you.</em>
-          </p>
+          <section className="closing-note">
+            <span className="closing-star">&#x2726;</span>
 
-          <span className="closing-caption">
-            SECURESTORE آ· YOUR CAMPUS MARKETPLACE
-          </span>
-        </section>
-      </main>
+            <p>
+              A little more lovely.<br />
+              <em>A little more you.</em>
+            </p>
+
+            <span className="closing-caption">
+              SECURESTORE · YOUR CAMPUS MARKETPLACE
+            </span>
+          </section>
+        </main>
       )}
 
       <footer className="footer">
@@ -1519,9 +1807,9 @@ async function handleLogin(event) {
           </span>
         </a>
 
-        <p>ط¢آ© 2026 Secure University e-Store. Made for campus life.</p>
+        <p>© 2026 Secure University e-Store. Made for campus life.</p>
 
-        <a href="#home" className="back-top">BACK TO TOP â†‘</a>
+        <a href="#home" className="back-top">BACK TO TOP ↑</a>
       </footer>
     </div>
   );

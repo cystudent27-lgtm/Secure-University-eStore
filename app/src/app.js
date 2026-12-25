@@ -1,4 +1,4 @@
-const express = require("express");
+﻿const express = require("express");
 const path = require("path");
 const helmet = require("helmet");
 
@@ -18,6 +18,7 @@ const orderRoutes = require("./routes/orders.routes");
 const paymentsRoutes = require("./routes/payments.routes");
 const paylabRoutes = require("./routes/paylab.routes");
 const internalPaymentsRoutes = require("./routes/internal-payments.routes");
+const mfaRoutes = require("./routes/mfa.routes"); 
 
 const {
     requireAuth,
@@ -164,6 +165,7 @@ app.use((req, res, next) => {
 // Authentication routes
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/auth", passwordResetRoutes);
+app.use("/api/v1/auth", mfaRoutes);
 
 // Vendor application routes
 app.use("/api/v1/vendors", vendorRoutes);

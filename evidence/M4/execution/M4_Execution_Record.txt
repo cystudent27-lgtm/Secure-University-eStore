@@ -1,0 +1,8 @@
+M4 EXECUTION RECORD - 2026-12-25
+T10 PASS: Negative quantity rejected HTTP 400; expired and overused coupons rejected HTTP 409; client price/total tampering ignored; valid order 604 completed PAID, payment VERIFIED, 6.99 JOD.
+T11 PASS: Forged signature HTTP 401; duplicate event HTTP 409; stale timestamp HTTP 400; wrong amount HTTP 409; order 603 remained PENDING_PAYMENT.
+T12a PASS: Five failed account attempts; sixth returned HTTP 429; IP rate limit returned HTTP 429; LOGIN_FAILED, LOGIN_LOCKED and LOGIN_IP_RATE_LIMITED audit events observed.
+T12b PASS: Password reset succeeded; token reuse and expired token rejected HTTP 400; admin password-only login returned requiresMfa=true and did not establish authenticated session.
+T13 PASS: ZAP LAB scan 11 alert instances (4 Medium, 4 Low, 3 Informational); secure scan 9 (3 Medium, 6 Informational); zero High in both; npm audit --omit=dev reported zero vulnerabilities.
+T13 NOTE: Secure build retains CSP style-src unsafe-inline Medium alerts; SRI review is not separately evidenced.
+Evidence: ../zap/M4_ZAP_LAB_Report.html; ../zap/M4_ZAP_Report.html; ../zap/M4_ZAP_Comparison.txt; tests/M4/security-controls.test.js
